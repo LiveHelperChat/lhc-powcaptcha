@@ -15,28 +15,24 @@ class erLhcoreClassExtensionLhcpowcaptcha
 
     public function handleActions()
     {
-        $isClear = isset($_POST['ClearLoginHistory']) || (isset($_GET['clear_login_history']) && $_GET['clear_login_history'] == '1');
+        $isClear = isset($_POST['ClearLoginHistory']);
         if ($isClear) {
-            $uri = (string)($_SERVER['REQUEST_URI'] ?? '');
-            if (strpos($uri, 'loginhistory') !== false || isset($_POST['ClearLoginHistory']) || isset($_GET['clear_login_history'])) {
-                if (class_exists('erLhcoreClassUser')) {
-                    $currentUser = \erLhcoreClassUser::instance();
-                    if ($currentUser->isLogged()) {
-                        $token = isset($_POST['csfr_token']) ? (string)$_POST['csfr_token'] : (isset($_GET['csfr_token']) ? (string)$_GET['csfr_token'] : '');
-                        $csrfOk = false;
-                        if ($token !== '' && method_exists($currentUser, 'validateCSFRToken')) {
-                            $csrfOk = $currentUser->validateCSFRToken($token);
+            if (class_exists('erLhcoreClassUser')) {
+                $currentUser = \erLhcoreClassUser::instance();
+                if ($currentUser->isLogged()) {
+                    $token = isset($_POST['csfr_token']) ? (string)$_POST['csfr_token'] : '';
+                    $csrfOk = ($token !== '' && method_exists($currentUser, 'validateCSFRToken') && $currentUser->validateCSFRToken($token));
+                    if ($csrfOk) {
+                        erLhcoreClassPowCaptcha::clearLoginHistory();
+                        if (session_status() === PHP_SESSION_ACTIVE) {
+                            $_SESSION['pow_loginhistory_cleared'] = true;
                         }
-                        if ($csrfOk || empty($token)) {
-                            erLhcoreClassPowCaptcha::clearLoginHistory();
-                            if (session_status() === PHP_SESSION_ACTIVE) {
-                                $_SESSION['pow_loginhistory_cleared'] = true;
-                            }
-                            if (class_exists('erLhcoreClassModule')) {
-                                \erLhcoreClassModule::redirect('audit/loginhistory');
-                                exit;
-                            }
+                        if (class_exists('erLhcoreClassModule')) {
+                            \erLhcoreClassModule::redirect('audit/loginhistory');
+                            exit;
                         }
+                    } else {
+                        error_log('lhc_powcaptcha ClearLoginHistory (bootstrap): CSRF validation failed');
                     }
                 }
             }

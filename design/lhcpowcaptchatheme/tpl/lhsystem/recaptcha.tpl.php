@@ -140,24 +140,47 @@
     <h5 class="text-primary"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Two-factor authentication (e-mail code)');?></h5>
 
     <div class="form-group">
-        <label><input type="checkbox" value="on" name="pow_2fa" <?php (!empty($rc_data['pow_2fa'])) ? print 'checked="checked"' : ''?> /> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Require an e-mail code when an operator logs in from a new IP address');?></label>
-        <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','The code is requested only after a correct username and password, and only from an IP not yet known for that account. Known IPs are learned after each successful login. If SMTP fails or the operator has no valid e-mail, login proceeds without 2FA.');?></small>
+        <label><input type="checkbox" value="on" name="pow_2fa" <?php (!empty($rc_data['pow_2fa'])) ? print 'checked="checked"' : ''?> /> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Enable e-mail two-factor authentication for operator logins');?></label>
+        <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','The code is requested only after a correct username and password. In Trusted Device mode, each browser stores a non-exportable Web Crypto ECDSA P-256 key paired with a rotating HttpOnly cookie, so IP changes do not require re-verification and copying the cookie to another device fails. If SMTP fails or the operator has no valid e-mail, login proceeds without 2FA.');?></small>
+    </div>
+
+    <div class="form-group">
+        <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','2FA verification mode');?></label>
+        <?php $pow2faModeVal = isset($rc_data['pow_2fa_mode']) ? (string)$rc_data['pow_2fa_mode'] : 'device'; ?>
+        <select class="form-control" name="pow_2fa_mode">
+            <option value="device" <?php ($pow2faModeVal === 'device') ? print 'selected="selected"' : ''?>><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Trusted device only (recommended: cookie + device-bound key, IP changes allowed)');?></option>
+            <option value="device_or_ip" <?php ($pow2faModeVal === 'device_or_ip') ? print 'selected="selected"' : ''?>><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Trusted device or known IP address');?></option>
+            <option value="ip" <?php ($pow2faModeVal === 'ip') ? print 'selected="selected"' : ''?>><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Known IP address only (legacy)');?></option>
+        </select>
     </div>
 
     <div class="row">
-        <div class="col-md-4 form-group">
-            <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Code validity in minutes (3-30)');?></label>
+        <div class="col-md-3 form-group">
+            <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Code validity (minutes, 3-30)');?></label>
             <input type="number" min="3" max="30" class="form-control" name="pow_2fa_ttl" value="<?php echo isset($rc_data['pow_2fa_ttl']) ? (int)$rc_data['pow_2fa_ttl'] : 10?>" />
         </div>
-        <div class="col-md-4 form-group">
-            <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Max wrong codes before restart (3-10)');?></label>
+        <div class="col-md-3 form-group">
+            <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Max wrong codes (3-10)');?></label>
             <input type="number" min="3" max="10" class="form-control" name="pow_2fa_attempts" value="<?php echo isset($rc_data['pow_2fa_attempts']) ? (int)$rc_data['pow_2fa_attempts'] : 5?>" />
         </div>
-        <div class="col-md-4 form-group">
-            <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Known IP expiration (1-12 months)');?></label>
-            <input type="number" min="1" max="12" step="1" class="form-control" name="pow_2fa_ip_ttl" value="<?php echo isset($rc_data['pow_2fa_ip_ttl']) ? (int)$rc_data['pow_2fa_ip_ttl'] : 6?>" />
-            <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Default: 6 months (configurable up to 12). Expired IPs require 2FA again.');?></small>
+        <div class="col-md-3 form-group">
+            <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Trusted device validity (days, 1-365)');?></label>
+            <input type="number" min="1" max="365" step="1" class="form-control" name="pow_2fa_device_ttl" value="<?php echo isset($rc_data['pow_2fa_device_ttl']) ? (int)$rc_data['pow_2fa_device_ttl'] : 90?>" />
+            <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Default: 90 days.');?></small>
         </div>
+        <div class="col-md-3 form-group">
+            <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Known IP expiration (months, 1-12)');?></label>
+            <input type="number" min="1" max="12" step="1" class="form-control" name="pow_2fa_ip_ttl" value="<?php echo isset($rc_data['pow_2fa_ip_ttl']) ? (int)$rc_data['pow_2fa_ip_ttl'] : 6?>" />
+            <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Used in IP modes. Default: 6 months.');?></small>
+        </div>
+    </div>
+
+    <hr />
+    <h5 class="text-primary"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Captcha log retention');?></h5>
+    <div class="form-group">
+        <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Auto-clean captcha attempt log after (days, 0 = never)');?></label>
+        <input type="number" min="0" max="3650" step="1" class="form-control" name="pow_log_retention_days" value="<?php echo isset($rc_data['pow_log_retention_days']) ? (int)$rc_data['pow_log_retention_days'] : 90?>" style="max-width:220px;" />
+        <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Default: 90 days. Entries older than this limit are automatically deleted when logging or viewing attempts.');?></small>
     </div>
 
     <hr />
@@ -169,6 +192,11 @@
 
     <hr />
     <h5 class="text-primary"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Operator login history');?></h5>
+    <div class="form-group">
+        <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Auto-clean operator login history after (days, 0 = never)');?></label>
+        <input type="number" min="0" max="3650" step="1" class="form-control" name="pow_loginhistory_retention_days" value="<?php echo isset($rc_data['pow_loginhistory_retention_days']) ? (int)$rc_data['pow_loginhistory_retention_days'] : 90?>" style="max-width:220px;" />
+        <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Default: 90 days. Entries in audit/loginhistory (lh_users_login) older than this limit are deleted automatically.');?></small>
+    </div>
     <div class="form-group">
         <label><input type="checkbox" value="on" name="pow_clear_loginhistory" <?php (!empty($rc_data['pow_clear_loginhistory'])) ? print 'checked="checked"' : ''?> /> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Enable button to clear logs in operator login history (audit/loginhistory)');?></label>
         <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','When enabled, a button to clear the entire login history will appear on the audit/loginhistory page.');?></small>
@@ -194,7 +222,7 @@
 
 </form>
 
-<?php if ((isset($rc_data['provider']) && $rc_data['provider'] === 'pow') || !empty($limited_ips) || !empty($pow_log)) : ?>
+<?php if ((isset($rc_data['provider']) && $rc_data['provider'] === 'pow') || !empty($rc_data['pow_2fa']) || !empty($limited_ips) || !empty($trusted_devices_list) || !empty($pow_log)) : ?>
 <hr />
 
 <!-- =========================================================================
@@ -274,6 +302,89 @@
     <form action="" method="post" ng-non-bindable onsubmit="return confirm('<?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Clear all IP restrictions? All IPs will return to base difficulty.');?>');" class="mb-3">
         <?php include(erLhcoreClassDesign::designtpl('lhkernel/csfr_token.tpl.php'));?>
         <input type="submit" class="btn btn-warning btn-sm" name="ClearAllIpRestrictions" value="<?php echo htmlspecialchars(erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Clear all limited IPs'))?>" />
+    </form>
+<?php endif; ?>
+
+<hr />
+
+<!-- =========================================================================
+     Trusted Devices Section for 2FA (v1.5.6)
+     ========================================================================= -->
+<h2><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Trusted Devices (Two-Factor Authentication)');?></h2>
+
+<?php if (isset($trusted_device_removed)) : ?>
+    <div class="alert alert-success">
+        <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Trusted device revoked successfully.');?>
+    </div>
+<?php endif; ?>
+
+<?php if (isset($trusted_devices_cleared)) : $msg = erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','All trusted devices have been revoked. Operators will receive a 2FA code at their next login.'); ?>
+    <?php include(erLhcoreClassDesign::designtpl('lhkernel/alert_success.tpl.php'));?>
+<?php endif; ?>
+
+<p class="text-muted small">
+    <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Devices bound with a rotating HttpOnly cookie and a non-exportable Web Crypto ECDSA P-256 key. Trusted devices remain valid when the operator IP changes and expire after');?>
+    <b><?php echo (int)($rc_data['pow_2fa_device_ttl'] ?? 90)?> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','day(s)');?></b>.
+    <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Changing an operator password automatically revokes their trusted devices.');?>
+</p>
+
+<?php if (empty($trusted_devices_list)) : ?>
+    <p class="text-muted"><i><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','No trusted devices currently recorded.');?></i></p>
+<?php else : ?>
+    <p>
+        <span class="badge badge-info bg-info text-white"><?php echo count($trusted_devices_list)?> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','trusted device(s)');?></span>
+        <span class="badge badge-secondary bg-secondary text-white"><?php echo (int)$trusted_devices_users?> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','operator account(s)');?></span>
+    </p>
+
+    <div class="table-responsive">
+    <table class="table table-sm table-striped">
+        <thead>
+        <tr>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Operator');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Device');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Last IP');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Last Used');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Expires / Status');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Action');?></th>
+        </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($trusted_devices_list as $td) : ?>
+            <tr>
+                <td><b><?php echo htmlspecialchars($td['username'])?></b> <small class="text-muted">(ID: <?php echo (int)$td['user_id']?>)</small></td>
+                <td><span title="<?php echo htmlspecialchars($td['ua'])?>"><?php echo htmlspecialchars($td['label'])?></span></td>
+                <td><code><?php echo htmlspecialchars($td['last_ip'] !== '' ? $td['last_ip'] : '-')?></code></td>
+                <td class="text-nowrap"><?php echo htmlspecialchars(date('Y-m-d H:i:s', $td['last_used_at']))?></td>
+                <td class="text-nowrap">
+                    <?php if ($td['is_expired']) : ?>
+                        <span class="badge badge-danger bg-danger"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Expired');?></span>
+                    <?php else : ?>
+                        <?php
+                            $tdRemDays = intdiv($td['remaining'], 86400);
+                            $tdRemHours = intdiv($td['remaining'] % 86400, 3600);
+                        ?>
+                        <span class="badge badge-success bg-success"><?php echo sprintf('%dd %02dh', $tdRemDays, $tdRemHours)?></span>
+                        <small class="text-muted">(<?php echo htmlspecialchars(date('Y-m-d', $td['expires_at']))?>)</small>
+                    <?php endif; ?>
+                </td>
+                <td>
+                    <form action="" method="post" style="display:inline;" ng-non-bindable onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Revoke this trusted device? The operator will need 2FA verification on next login.')), ENT_QUOTES)?>);">
+                        <?php include(erLhcoreClassDesign::designtpl('lhkernel/csfr_token.tpl.php'));?>
+                        <input type="hidden" name="selector" value="<?php echo htmlspecialchars($td['selector'])?>" />
+                        <button type="submit" name="RemoveTrustedDevice" class="btn btn-outline-danger btn-xs btn-sm py-0 px-2" title="<?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Revoke device');?>">
+                            ✕ <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Revoke');?>
+                        </button>
+                    </form>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+    </div>
+
+    <form action="" method="post" ng-non-bindable class="mb-4" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Revoke all trusted devices? Every operator will be asked for a 2FA code at the next login.')), ENT_QUOTES)?>);">
+        <?php include(erLhcoreClassDesign::designtpl('lhkernel/csfr_token.tpl.php'));?>
+        <input type="submit" class="btn btn-warning btn-sm" name="ResetTrustedDevices" value="<?php echo htmlspecialchars(erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Revoke all trusted devices (2FA)'))?>" />
     </form>
 <?php endif; ?>
 
@@ -391,6 +502,10 @@
 
 <p class="text-muted small">
     <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Shows the last attempts (newest first) including bad credentials and security alert dispatches. IP address and user agent are stored for security purposes only; use the button below to delete them.');?>
+    <?php $logRetDays = isset($rc_data['pow_log_retention_days']) ? (int)$rc_data['pow_log_retention_days'] : 90; ?>
+    &bull; <?php echo $logRetDays > 0
+        ? sprintf(erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Auto-clean enabled: entries older than %d day(s) are removed automatically.'), $logRetDays)
+        : erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Auto-clean disabled.'); ?>
     <?php if (isset($rc_data['pow_adaptive']) && (int)$rc_data['pow_adaptive'] === 1) : ?>
         &bull; <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Recent short-term failures for your current IP/session:');?> <b><?php echo (int)$pow_failures_now?></b>
     <?php endif; ?>
@@ -435,6 +550,8 @@
                     <span class="badge badge-warning bg-warning text-dark">bad_credentials (login failed)</span>
                 <?php elseif ($powRow['r'] === 'new_ip_login_alert_sent') : ?>
                     <span class="badge badge-info bg-info text-white">new_ip_alert_sent</span>
+                <?php elseif (in_array($powRow['r'], array('two_factor_td_replay_revoked', 'two_factor_td_sig_failed', 'two_factor_td_revoked'), true)) : ?>
+                    <span class="badge badge-danger bg-danger text-white"><?php echo htmlspecialchars($powRow['r'])?></span>
                 <?php elseif (strpos($powRow['r'], 'two_factor_') === 0) : ?>
                     <span class="badge badge-primary bg-primary text-white"><?php echo htmlspecialchars($powRow['r'])?></span>
                 <?php else : ?>

@@ -55,6 +55,12 @@ if (isset($_POST['StoreRecaptchaSettings'])) {
         'pow_2fa' => new ezcInputFormDefinitionElement(
             ezcInputFormDefinitionElement::OPTIONAL, 'boolean'
         ),
+        'pow_2fa_mode' => new ezcInputFormDefinitionElement(
+            ezcInputFormDefinitionElement::OPTIONAL, 'unsafe_raw'
+        ),
+        'pow_2fa_device_ttl' => new ezcInputFormDefinitionElement(
+            ezcInputFormDefinitionElement::OPTIONAL, 'int'
+        ),
         'pow_2fa_ttl' => new ezcInputFormDefinitionElement(
             ezcInputFormDefinitionElement::OPTIONAL, 'int'
         ),
@@ -62,6 +68,9 @@ if (isset($_POST['StoreRecaptchaSettings'])) {
             ezcInputFormDefinitionElement::OPTIONAL, 'int'
         ),
         'pow_2fa_ip_ttl' => new ezcInputFormDefinitionElement(
+            ezcInputFormDefinitionElement::OPTIONAL, 'int'
+        ),
+        'pow_log_retention_days' => new ezcInputFormDefinitionElement(
             ezcInputFormDefinitionElement::OPTIONAL, 'int'
         ),
         'pow_max_difficulty' => new ezcInputFormDefinitionElement(
@@ -72,6 +81,9 @@ if (isset($_POST['StoreRecaptchaSettings'])) {
         ),
         'pow_clear_loginhistory' => new ezcInputFormDefinitionElement(
             ezcInputFormDefinitionElement::OPTIONAL, 'boolean'
+        ),
+        'pow_loginhistory_retention_days' => new ezcInputFormDefinitionElement(
+            ezcInputFormDefinitionElement::OPTIONAL, 'int'
         ),
         'enabled' => new ezcInputFormDefinitionElement(
             ezcInputFormDefinitionElement::OPTIONAL, 'boolean'
@@ -131,12 +143,20 @@ if (isset($_POST['StoreRecaptchaSettings'])) {
     $data['pow_new_ip_email'] = ($form->hasValidData('pow_new_ip_email')) ? trim((string)$form->pow_new_ip_email) : '';
 
     $data['pow_2fa'] = ($form->hasValidData('pow_2fa') && $form->pow_2fa == 1) ? 1 : 0;
+    if ($form->hasValidData('pow_2fa_mode') && in_array($form->pow_2fa_mode, array('device', 'device_or_ip', 'ip'), true)) {
+        $data['pow_2fa_mode'] = (string)$form->pow_2fa_mode;
+    } else {
+        $data['pow_2fa_mode'] = 'device';
+    }
+    $data['pow_2fa_device_ttl'] = ($form->hasValidData('pow_2fa_device_ttl')) ? max(1, min(365, (int)$form->pow_2fa_device_ttl)) : 90;
     $data['pow_2fa_ttl'] = ($form->hasValidData('pow_2fa_ttl')) ? max(3, min(30, (int)$form->pow_2fa_ttl)) : 10;
     $data['pow_2fa_attempts'] = ($form->hasValidData('pow_2fa_attempts')) ? max(3, min(10, (int)$form->pow_2fa_attempts)) : 5;
     $data['pow_2fa_ip_ttl'] = ($form->hasValidData('pow_2fa_ip_ttl')) ? max(1, min(12, (int)$form->pow_2fa_ip_ttl)) : 6;
+    $data['pow_log_retention_days'] = ($form->hasValidData('pow_log_retention_days')) ? max(0, min(3650, (int)$form->pow_log_retention_days)) : 90;
     $data['pow_max_difficulty'] = ($form->hasValidData('pow_max_difficulty')) ? max(14, min(22, (int)$form->pow_max_difficulty)) : 20;
     $data['pow_html_mail'] = ($form->hasValidData('pow_html_mail') && $form->pow_html_mail == 1) ? 1 : 0;
     $data['pow_clear_loginhistory'] = ($form->hasValidData('pow_clear_loginhistory') && $form->pow_clear_loginhistory == 1) ? 1 : 0;
+    $data['pow_loginhistory_retention_days'] = ($form->hasValidData('pow_loginhistory_retention_days')) ? max(0, min(3650, (int)$form->pow_loginhistory_retention_days)) : 90;
 
     if ($form->hasValidData('enabled') && $form->enabled == 1) {
         $data['enabled'] = 1;
@@ -146,6 +166,8 @@ if (isset($_POST['StoreRecaptchaSettings'])) {
 
     $rcData->value = serialize($data);
     $rcData->saveThis();
+
+    erLhcoreClassPowCaptcha::pruneLoginHistory(true);
 
     $CacheManager = erConfigClassLhCacheConfig::getInstance();
     $CacheManager->expireCache(true);
@@ -225,6 +247,33 @@ if (isset($_POST['ClearLoginHistory'])) {
     $tpl->set('loginhistory_cleared', true);
 }
 
+// v1.5.6: revoke individual trusted device
+if (isset($_POST['RemoveTrustedDevice'])) {
+    if (!isset($_POST['csfr_token']) || !$currentUser->validateCSFRToken($_POST['csfr_token'])) {
+        erLhcoreClassModule::redirect('system/recaptcha');
+        exit;
+    }
+
+    $selector = isset($_POST['selector']) ? trim((string)$_POST['selector']) : '';
+    if ($selector !== '' && erLhcoreClassPowTwoFactor::revokeTrustedDevice($selector)) {
+        $tpl->set('trusted_device_removed', true);
+    }
+}
+
+// v1.5.6: revoke all trusted devices
+if (isset($_POST['ResetTrustedDevices'])) {
+    if (!isset($_POST['csfr_token']) || !$currentUser->validateCSFRToken($_POST['csfr_token'])) {
+        erLhcoreClassModule::redirect('system/recaptcha');
+        exit;
+    }
+
+    erLhcoreClassPowTwoFactor::clearTrustedDevices();
+    $tpl->set('trusted_devices_cleared', true);
+}
+
+$tpl->set('trusted_devices_users', erLhcoreClassPowTwoFactor::countTrustedDeviceUsers());
+$tpl->set('trusted_devices_count', erLhcoreClassPowTwoFactor::countTrustedDevices());
+$tpl->set('trusted_devices_list', erLhcoreClassPowTwoFactor::getTrustedDevicesList());
 $tpl->set('known_ips_users', erLhcoreClassPowCaptcha::countKnownIpUsers());
 $tpl->set('known_ips_count', erLhcoreClassPowCaptcha::countKnownIps());
 $tpl->set('known_ips_list', erLhcoreClassPowCaptcha::getKnownIpsList());

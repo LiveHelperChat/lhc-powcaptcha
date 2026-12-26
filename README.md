@@ -1,4 +1,4 @@
-# lhc-powcaptcha (v1.5.5)
+# lhc-powcaptcha (v1.5.6)
 
 A Live Helper Chat extension that adds a **local Proof-of-Work (PoW) captcha** option for:
 
@@ -19,6 +19,23 @@ When selected and enabled, LHC will:
 - Verify PoW server-side before login/password-reminder processing
 - Reject replayed proofs (session-level and APCu replay protection)
 - Rate-limit challenge generation requests server-side
+
+---
+
+## What's New in Version 1.5.6
+
+- **Trusted Device 2FA (device-bound, IP-independent):**
+  - New **2FA verification mode** selector in `site_admin/system/recaptcha`:
+    - `Trusted device only` (default, recommended): e-mail code is required only on new/untrusted devices, and IP changes do not trigger re-verification.
+    - `Trusted device or known IP address`
+    - `Known IP address only` (legacy behavior)
+  - Each trusted device combines a **rotating `HttpOnly` `Secure` `SameSite=Lax` cookie (`selector.validator`)** with a **non-exportable Web Crypto ECDSA P-256 private key stored in IndexedDB**. Copying the cookie to another browser/device fails verification because the private key cannot be exported; reusing a rotated validator immediately revokes the device.
+  - Password changes automatically invalidate an operator's trusted devices.
+  - Configurable **Trusted device validity** (1–365 days, default `90`) and a **Trusted Devices** management table with single/global revoke actions.
+  - Works with any captcha provider (`pow`, `google`, `turnstile`, or disabled) by reusing the registered `powcaptcha/challenge` endpoint.
+- **Captcha attempt log auto-cleanup:** Configurable retention (`pow_log_retention_days`, default `90` days; `0` disables auto-cleanup). Entries older than the configured period are automatically pruned when logging or viewing attempts.
+- **Operator login history auto-cleanup:** Configurable retention (`pow_loginhistory_retention_days`, default `90` days; `0` disables auto-cleanup) for `lh_users_login` (`audit/loginhistory`), pruned automatically (throttled to every 6 hours) and immediately when settings are saved.
+- **Security hardening:** Closed CSRF bypass and removed GET trigger for `ClearLoginHistory`; updated `isHttps()` to recognize `HTTP_X_FORWARDED_PROTO=https` behind reverse proxies.
 
 ---
 

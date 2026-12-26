@@ -1,6 +1,135 @@
 <?php if (isset($pow_2fa_token)) { include(erLhcoreClassDesign::designtpl('lhpowcaptcha/twofactor_modal.tpl.php')); } ?>
 <?php $recaptchaData = erLhcoreClassPowCaptcha::getRecaptchaSettings(); ?>
 <?php $captchaAction = isset($captchaAction) ? $captchaAction : 'login_action'; ?>
+<?php $powTdActive = ($captchaAction === 'login_action' && (int)$recaptchaData['pow_2fa'] === 1 && erLhcoreClassPowTwoFactor::isDeviceMode($recaptchaData) && erLhcoreClassPowTwoFactor::hasTrustedDeviceCookie()); ?>
+<?php if ($powTdActive) : ?>
+    <input type="hidden" name="pow_td_challenge" value="">
+    <input type="hidden" name="pow_td_sig" value="">
+    <script>
+        (function () {
+            var form = document.currentScript.closest('form');
+            if (!form || !window.crypto || !window.crypto.subtle || !window.indexedDB || !window.TextEncoder) {
+                return;
+            }
+            var chalInput = form.querySelector('input[name="pow_td_challenge"]');
+            var sigInput = form.querySelector('input[name="pow_td_sig"]');
+            var URL_TD = <?php echo json_encode(erLhcoreClassDesign::baseurl('powcaptcha/challenge/login_action') . '?pow_td_challenge=1', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            var tdReady = false;
+            var tdExpiresAt = 0;
+            var tdPromise = null;
+            var powOwnsSubmit = <?php echo ((int)$recaptchaData['enabled'] === 1 && $recaptchaData['provider'] === 'pow') ? 'true' : 'false' ?>;
+
+            function readDeviceKey() {
+                return new Promise(function (resolve) {
+                    try {
+                        var req = indexedDB.open('lhc_pow_2fa', 1);
+                        req.onupgradeneeded = function () {
+                            if (!req.result.objectStoreNames.contains('keys')) {
+                                req.result.createObjectStore('keys');
+                            }
+                        };
+                        req.onsuccess = function () {
+                            try {
+                                var db = req.result;
+                                var tx = db.transaction('keys', 'readonly');
+                                var getReq = tx.objectStore('keys').get('active');
+                                getReq.onsuccess = function () { db.close(); resolve(getReq.result || null); };
+                                getReq.onerror = function () { db.close(); resolve(null); };
+                            } catch (e) { resolve(null); }
+                        };
+                        req.onerror = function () { resolve(null); };
+                    } catch (e) { resolve(null); }
+                });
+            }
+
+            function bytesToB64(buf) {
+                var bytes = new Uint8Array(buf);
+                var bin = '';
+                for (var i = 0; i < bytes.length; i++) {
+                    bin += String.fromCharCode(bytes[i]);
+                }
+                return btoa(bin);
+            }
+
+            function isTdFresh() {
+                return tdReady && chalInput.value !== '' && sigInput.value !== '' && Math.floor(Date.now() / 1000) < tdExpiresAt - 20;
+            }
+
+            async function prepareTd() {
+                tdReady = false;
+                window.__lhcPowTdReady = false;
+                chalInput.value = '';
+                sigInput.value = '';
+                try {
+                    var privKey = await readDeviceKey();
+                    if (!privKey) {
+                        return;
+                    }
+                    var resp = await fetch(URL_TD, {
+                        method: 'GET',
+                        credentials: 'same-origin',
+                        headers: {'Accept': 'application/json'}
+                    });
+                    if (!resp.ok) {
+                        return;
+                    }
+                    var data = await resp.json();
+                    if (!data || !data.challenge) {
+                        return;
+                    }
+                    var payload = new TextEncoder().encode('lhc_pow_td|' + data.challenge);
+                    var sig = await crypto.subtle.sign({name: 'ECDSA', hash: {name: 'SHA-256'}}, privKey, payload);
+                    chalInput.value = data.challenge;
+                    sigInput.value = bytesToB64(sig);
+                    tdExpiresAt = Math.floor(Date.now() / 1000) + (parseInt(data.expires_in, 10) || 180);
+                    tdReady = true;
+                    window.__lhcPowTdReady = true;
+                } catch (e) {
+                    tdReady = false;
+                    window.__lhcPowTdReady = false;
+                }
+            }
+
+            tdPromise = prepareTd();
+
+            window.__lhcPowTdEnsure = async function () {
+                if (isTdFresh()) {
+                    return;
+                }
+                if (tdPromise !== null) {
+                    await tdPromise;
+                }
+                if (!isTdFresh()) {
+                    tdPromise = prepareTd();
+                    await tdPromise;
+                }
+            };
+
+            if (!powOwnsSubmit) {
+                form.addEventListener('submit', async function (e) {
+                    if (isTdFresh()) {
+                        return;
+                    }
+                    var submitBtn = (document.activeElement && document.activeElement.form === form && document.activeElement.type === 'submit')
+                        ? document.activeElement
+                        : form.querySelector('[type="submit"]');
+                    e.preventDefault();
+                    try {
+                        await window.__lhcPowTdEnsure();
+                    } catch (err) {}
+                    if (submitBtn && submitBtn.name) {
+                        var h = document.createElement('input');
+                        h.type = 'hidden';
+                        h.name = submitBtn.name;
+                        h.value = submitBtn.value;
+                        form.appendChild(h);
+                    }
+                    form.submit();
+                });
+            }
+        })();
+    </script>
+<?php endif; ?>
 
 <?php if ((int)$recaptchaData['enabled'] === 1 && $recaptchaData['provider'] === 'google') : ?>
     <input type="hidden" name="g-recaptcha" id="recaptcha-content" value="">
@@ -220,7 +349,7 @@
                     ? document.activeElement
                     : form.querySelector('[type="submit"]');
 
-                if (isSolvedAndFresh()) {
+                if (isSolvedAndFresh() && (typeof window.__lhcPowTdEnsure !== 'function' || window.__lhcPowTdReady === true)) {
                     // Kick off a fresh solve immediately (after the browser captures the
                     // current form data) so that any retry — e.g. after a wrong password
                     // in an AJAX-mode login — gets a brand-new proof instead of hitting
@@ -250,6 +379,10 @@
                     if (!isSolvedAndFresh()) {
                         solvePromise = fetchAndSolve();
                         await solvePromise;
+                    }
+
+                    if (typeof window.__lhcPowTdEnsure === 'function') {
+                        await window.__lhcPowTdEnsure();
                     }
 
                     setStatus(MSG_SUBMITTING, 'success');

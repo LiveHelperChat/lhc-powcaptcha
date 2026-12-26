@@ -12,6 +12,22 @@ if (isset($_POST['pow_2fa_ajax'])) {
     exit;
 }
 
+// Trusted-device challenge endpoint (reuses the registered `challenge` view and works with any captcha provider)
+if (isset($_POST['pow_td_challenge']) || isset($_GET['pow_td_challenge'])) {
+    ob_start();
+    $tdSettings = erLhcoreClassPowCaptcha::getRecaptchaSettings();
+    $tdResponse = array('challenge' => '', 'expires_in' => 0);
+    if ((int)$tdSettings['pow_2fa'] === 1 && erLhcoreClassPowTwoFactor::isDeviceMode($tdSettings) && erLhcoreClassPowTwoFactor::hasTrustedDeviceCookie()) {
+        $tdResponse = erLhcoreClassPowTwoFactor::createDeviceChallenge();
+    }
+    while (ob_get_level() > 0) { ob_end_clean(); }
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    header('Pragma: no-cache');
+    echo json_encode($tdResponse);
+    exit;
+}
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');
 header('Pragma: no-cache');
