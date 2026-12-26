@@ -3,7 +3,7 @@
 #[\AllowDynamicProperties]
 class erLhcoreClassPowCaptcha
 {
-    public const VERSION = '1.5.5';
+    public const VERSION = '1.5.6';
 
     private const DEFAULT_DIFFICULTY = 18;
     private const DEFAULT_TTL = 180;
@@ -29,7 +29,21 @@ class erLhcoreClassPowCaptcha
     private const MAX_ADAPTIVE_MAX_BONUS = 8;
     private const FAIL_WINDOW_SECONDS = 900;
     private const FAIL_COUNT_CAP = 1000;
-    private const NO_PENALTY_REASONS = array('validated', 'difficulty_too_low', 'challenge_expired', 'new_ip_login_alert_sent', 'two_factor_code_sent', 'two_factor_ok', 'two_factor_mail_failed', 'two_factor_skipped_no_email');
+    private const NO_PENALTY_REASONS = array(
+        'validated',
+        'difficulty_too_low',
+        'challenge_expired',
+        'new_ip_login_alert_sent',
+        'two_factor_code_sent',
+        'two_factor_ok',
+        'two_factor_mail_failed',
+        'two_factor_skipped_no_email',
+        'two_factor_td_ok',
+        'two_factor_td_enrolled',
+        'two_factor_td_revoked',
+        'two_factor_td_replay_revoked',
+        'two_factor_td_sig_failed',
+    );
 
     // 24-hour IP penalty for failed credentials (v1.4.3)
     private const DEFAULT_CRED_PENALTY_ENABLED = 1;
@@ -47,6 +61,12 @@ class erLhcoreClassPowCaptcha
     private const LOG_MAX_ENTRIES = 50;
     private const LOG_MAX_BYTES = 60000;
     private const LOG_WRITE_RL_PER_MINUTE = 30;
+    private const DEFAULT_LOG_RETENTION_DAYS = 90;
+
+    // Operator login history auto-cleanup (lh_users_login.ctime)
+    private const DEFAULT_LOGIN_HISTORY_RETENTION_DAYS = 90;
+    private const LOGIN_HISTORY_PRUNE_IDENTIFIER = 'powcaptcha_loginhistory_last_prune';
+    private const LOGIN_HISTORY_PRUNE_INTERVAL = 21600; // 6 hours
 
     private static bool $apcuMissingLogged = false;
 
@@ -101,16 +121,23 @@ class erLhcoreClassPowCaptcha
         $settings['pow_new_ip_alert'] = isset($settings['pow_new_ip_alert']) ? (((int)$settings['pow_new_ip_alert'] === 1) ? 1 : 0) : self::DEFAULT_NEW_IP_ALERT;
         $settings['pow_new_ip_email'] = isset($settings['pow_new_ip_email']) ? trim((string)$settings['pow_new_ip_email']) : '';
 
-        // v1.5.0: two-factor (new IP only) + HTML mail
+        // v1.5.0 / v1.5.6: two-factor (trusted device or new IP) + HTML mail + log retention
         $settings['pow_2fa'] = (isset($settings['pow_2fa']) && (int)$settings['pow_2fa'] === 1) ? 1 : 0;
+        $settings['pow_2fa_mode'] = isset($settings['pow_2fa_mode']) ? (string)$settings['pow_2fa_mode'] : 'device';
+        if (!in_array($settings['pow_2fa_mode'], array('device', 'device_or_ip', 'ip'), true)) {
+            $settings['pow_2fa_mode'] = 'device';
+        }
+        $settings['pow_2fa_device_ttl'] = isset($settings['pow_2fa_device_ttl']) ? max(1, min(365, (int)$settings['pow_2fa_device_ttl'])) : 90;
         $settings['pow_2fa_ttl'] = isset($settings['pow_2fa_ttl']) ? max(3, min(30, (int)$settings['pow_2fa_ttl'])) : 10;
         $settings['pow_2fa_attempts'] = isset($settings['pow_2fa_attempts']) ? max(3, min(10, (int)$settings['pow_2fa_attempts'])) : 5;
         $settings['pow_2fa_ip_ttl'] = isset($settings['pow_2fa_ip_ttl']) ? max(1, min(12, (int)$settings['pow_2fa_ip_ttl'])) : 6;
         $settings['pow_max_difficulty'] = isset($settings['pow_max_difficulty']) ? max(14, min(self::MAX_SETTING_DIFFICULTY, (int)$settings['pow_max_difficulty'])) : 20;
         $settings['pow_html_mail'] = isset($settings['pow_html_mail']) ? (((int)$settings['pow_html_mail'] === 1) ? 1 : 0) : 1;
+        $settings['pow_log_retention_days'] = isset($settings['pow_log_retention_days']) ? max(0, min(3650, (int)$settings['pow_log_retention_days'])) : self::DEFAULT_LOG_RETENTION_DAYS;
 
-        // Option to activate clear button in audit/loginhistory
+        // Option to activate clear button in audit/loginhistory and auto-clean retention
         $settings['pow_clear_loginhistory'] = isset($settings['pow_clear_loginhistory']) ? (((int)$settings['pow_clear_loginhistory'] === 1) ? 1 : 0) : 0;
+        $settings['pow_loginhistory_retention_days'] = isset($settings['pow_loginhistory_retention_days']) ? max(0, min(3650, (int)$settings['pow_loginhistory_retention_days'])) : self::DEFAULT_LOGIN_HISTORY_RETENTION_DAYS;
 
         // Values above MAX_SETTING_DIFFICULTY cannot be solved by a browser within the TTL.
         if ($settings['pow_difficulty'] < self::MIN_DIFFICULTY || $settings['pow_difficulty'] > self::MAX_SETTING_DIFFICULTY) {
@@ -783,6 +810,9 @@ class erLhcoreClassPowCaptcha
 
         // Check and send new IP email notification if configured
         self::handleNewIpCheck($currentUser, $ip);
+
+        // Auto-clean expired operator login history rows (throttled to once every 6 hours)
+        self::pruneLoginHistory(false);
     }
 
     /**
@@ -1171,7 +1201,7 @@ class erLhcoreClassPowCaptcha
                 'ua' => substr((string)preg_replace('/[^\x20-\x7E]/', '', $userAgent), 0, 100),
             );
 
-            $entries = self::readLogEntries();
+            $entries = self::pruneAttemptLog(self::readLogEntries(), false);
             array_unshift($entries, $entry);
             $entries = array_slice($entries, 0, self::LOG_MAX_ENTRIES);
 
@@ -1192,11 +1222,52 @@ class erLhcoreClassPowCaptcha
     public static function getAttemptLog(): array
     {
         try {
-            return self::readLogEntries();
+            return self::pruneAttemptLog(self::readLogEntries(), true);
         } catch (\Throwable $e) {
             error_log('lhc_powcaptcha attempt_log_read_failed ' . get_class($e) . ': ' . $e->getMessage());
             return array();
         }
+    }
+
+    /**
+     * Removes captcha attempt log entries older than `pow_log_retention_days` (default 90; 0 disables auto-cleanup).
+     */
+    public static function pruneAttemptLog(?array $entries = null, bool $persist = true): array
+    {
+        if ($entries === null) {
+            $entries = self::readLogEntries();
+        }
+
+        $settings = self::getRecaptchaSettings();
+        $retentionDays = isset($settings['pow_log_retention_days']) ? (int)$settings['pow_log_retention_days'] : self::DEFAULT_LOG_RETENTION_DAYS;
+        if ($retentionDays <= 0 || empty($entries)) {
+            return $entries;
+        }
+
+        $cutoff = time() - ($retentionDays * 86400);
+        $kept = array();
+        $removed = 0;
+
+        foreach ($entries as $row) {
+            if (isset($row['t']) && (int)$row['t'] >= $cutoff) {
+                $kept[] = $row;
+            } else {
+                $removed++;
+            }
+        }
+
+        if ($persist && $removed > 0) {
+            if (empty($kept)) {
+                self::clearAttemptLog();
+            } else {
+                $encoded = json_encode($kept);
+                if ($encoded !== false) {
+                    self::writeLogValue($encoded);
+                }
+            }
+        }
+
+        return $kept;
     }
 
     public static function clearAttemptLog(): void
@@ -1348,11 +1419,18 @@ class erLhcoreClassPowCaptcha
         return $cookieValue;
     }
 
-    private static function isHttps(): bool
+    public static function isHttps(): bool
     {
         if (isset($_SERVER['HTTPS'])) {
             $https = strtolower((string)$_SERVER['HTTPS']);
             if ($https === 'on' || $https === '1') {
+                return true;
+            }
+        }
+
+        if (isset($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
+            $proto = strtolower(trim(explode(',', (string)$_SERVER['HTTP_X_FORWARDED_PROTO'])[0]));
+            if ($proto === 'https') {
                 return true;
             }
         }
@@ -1463,13 +1541,91 @@ class erLhcoreClassPowCaptcha
     }
 
     /**
+     * Deletes operator login history rows (`lh_users_login`) older than `pow_loginhistory_retention_days`.
+     * Default: 90 days (0 disables auto-cleanup). Throttled to once every 6 hours unless $force is true.
+     */
+    public static function pruneLoginHistory(bool $force = false): int
+    {
+        try {
+            $settings = self::getRecaptchaSettings();
+            $retentionDays = isset($settings['pow_loginhistory_retention_days'])
+                ? (int)$settings['pow_loginhistory_retention_days']
+                : self::DEFAULT_LOGIN_HISTORY_RETENTION_DAYS;
+
+            if ($retentionDays <= 0) {
+                return 0;
+            }
+
+            $now = time();
+            $apcuKey = 'lhc_powcaptcha_lh_prune_at';
+
+            if (!$force) {
+                if (self::isApcuAvailable()) {
+                    $cachedAt = apcu_fetch($apcuKey, $exists);
+                    if ($exists && ($now - (int)$cachedAt) < self::LOGIN_HISTORY_PRUNE_INTERVAL) {
+                        return 0;
+                    }
+                }
+
+                $stmtCheck = \ezcDbInstance::get()->prepare('SELECT `value` FROM `lh_chat_config` WHERE `identifier` = :id');
+                $stmtCheck->bindValue(':id', self::LOGIN_HISTORY_PRUNE_IDENTIFIER);
+                $stmtCheck->execute();
+                $lastPrune = (int)$stmtCheck->fetchColumn();
+
+                if ($lastPrune > 0 && ($now - $lastPrune) < self::LOGIN_HISTORY_PRUNE_INTERVAL) {
+                    if (self::isApcuAvailable()) {
+                        apcu_store($apcuKey, $lastPrune, self::LOGIN_HISTORY_PRUNE_INTERVAL);
+                    }
+                    return 0;
+                }
+            }
+
+            $cutoff = $now - ($retentionDays * 86400);
+            $db = \ezcDbInstance::get();
+            $stmt = $db->prepare('DELETE FROM `lh_users_login` WHERE `ctime` < :cutoff');
+            $stmt->bindValue(':cutoff', $cutoff, \PDO::PARAM_INT);
+            $stmt->execute();
+            $deleted = (int)$stmt->rowCount();
+
+            $stmtStamp = $db->prepare(
+                "INSERT INTO `lh_chat_config` (`identifier`, `value`, `type`, `explain`, `hidden`) VALUES (:id, :v, 0, '', 1) " .
+                "ON DUPLICATE KEY UPDATE `value` = :v2"
+            );
+            $nowStr = (string)$now;
+            $stmtStamp->bindValue(':id', self::LOGIN_HISTORY_PRUNE_IDENTIFIER);
+            $stmtStamp->bindValue(':v', $nowStr);
+            $stmtStamp->bindValue(':v2', $nowStr);
+            $stmtStamp->execute();
+
+            if (self::isApcuAvailable()) {
+                apcu_store($apcuKey, $now, self::LOGIN_HISTORY_PRUNE_INTERVAL);
+            }
+
+            if ($deleted > 0) {
+                self::logSecurityEvent('login_history_pruned', [
+                    'deleted' => $deleted,
+                    'retention_days' => $retentionDays,
+                ]);
+            }
+
+            return $deleted;
+        } catch (\Throwable $e) {
+            error_log('lhc_powcaptcha prune_login_history_failed: ' . $e->getMessage());
+            return 0;
+        }
+    }
+
+    /**
      * Hook listener for LHC event 'audit.login_history'.
-     * Injects the clear button into index.php/site_admin/audit/loginhistory
-     * when the pow_clear_loginhistory option is enabled, and handles the clear action.
+     * Runs automatic login history retention cleanup and injects the clear button
+     * into index.php/site_admin/audit/loginhistory when pow_clear_loginhistory is enabled.
      */
     public static function onAuditLoginHistory($params): void
     {
         try {
+            // Auto-clean expired rows even when the manual clear button is disabled
+            self::pruneLoginHistory(false);
+
             $settings = self::getRecaptchaSettings();
             if (empty($settings['pow_clear_loginhistory'])) {
                 return;
@@ -1482,18 +1638,14 @@ class erLhcoreClassPowCaptcha
 
             $t = class_exists('erTranslationClassLhTranslation') ? \erTranslationClassLhTranslation::getInstance() : null;
 
-            // Check for clear trigger via either POST or GET
-            $isClearTriggered = isset($_POST['ClearLoginHistory']) || (isset($_GET['clear_login_history']) && $_GET['clear_login_history'] == '1');
+            // Require POST with valid CSRF token to clear login history
+            $isClearTriggered = isset($_POST['ClearLoginHistory']);
 
             if ($isClearTriggered) {
-                $csrfToken = isset($_POST['csfr_token']) ? (string)$_POST['csfr_token'] : (isset($_GET['csfr_token']) ? (string)$_GET['csfr_token'] : '');
-                $csrfOk = false;
-                if ($csrfToken !== '' && method_exists($currentUser, 'validateCSFRToken')) {
-                    $csrfOk = $currentUser->validateCSFRToken($csrfToken);
-                }
+                $csrfToken = isset($_POST['csfr_token']) ? (string)$_POST['csfr_token'] : '';
+                $csrfOk = ($csrfToken !== '' && method_exists($currentUser, 'validateCSFRToken') && $currentUser->validateCSFRToken($csrfToken));
 
-                // If user is authenticated admin, allow clear
-                if ($csrfOk || ($currentUser->isLogged() && empty($csrfToken))) {
+                if ($csrfOk) {
                     self::clearLoginHistory();
                     if (session_status() === PHP_SESSION_ACTIVE) {
                         $_SESSION['pow_loginhistory_cleared'] = true;
@@ -1544,7 +1696,6 @@ class erLhcoreClassPowCaptcha
             }
 
             $actionUrl = class_exists('erLhcoreClassDesign') ? \erLhcoreClassDesign::baseurl('audit/loginhistory') : '';
-            $directGetUrl = $actionUrl . '?clear_login_history=1' . ($tokenVal !== '' ? '&csfr_token=' . urlencode($tokenVal) : '');
 
             // NO JavaScript alert/confirm dialog. Clean, direct execution button
             $buttonHtml = '<div class="btn-group-clear-login-history my-2" ng-non-bindable>' .

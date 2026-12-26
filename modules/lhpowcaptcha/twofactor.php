@@ -46,14 +46,19 @@ if ($state === null) {
             $err = null;
             $ok = erLhcoreClassPowTwoFactor::verify($token, isset($_POST['code']) ? (string)$_POST['code'] : '', $err);
 
-            if ($ok !== null && erLhcoreClassPowTwoFactor::finalizeLogin($ok)) {
-                $redirect = $ok['red'] !== '' ? base64_decode($ok['red']) : '';
-                if ($redirect !== '' && erLhcoreClassUserUtils::isValidRedirectPath($redirect)) {
-                    erLhcoreClassModule::redirect($redirect);
-                } else {
-                    erLhcoreClassModule::redirect();
+            if ($ok !== null) {
+                $trustDevice = isset($_POST['td_trust']) && (string)$_POST['td_trust'] === '1';
+                $spkiB64 = isset($_POST['td_pubkey']) ? trim((string)$_POST['td_pubkey']) : '';
+                $enrolled = false;
+                if (erLhcoreClassPowTwoFactor::finalizeLogin($ok, $trustDevice, $spkiB64, $enrolled)) {
+                    $redirect = $ok['red'] !== '' ? base64_decode($ok['red']) : '';
+                    if ($redirect !== '' && erLhcoreClassUserUtils::isValidRedirectPath($redirect)) {
+                        erLhcoreClassModule::redirect($redirect);
+                    } else {
+                        erLhcoreClassModule::redirect();
+                    }
+                    exit;
                 }
-                exit;
             }
 
             if ($err === 'wrong') {
@@ -67,9 +72,12 @@ if ($state === null) {
     }
 
     if ($state !== null) {
+        $s = erLhcoreClassPowCaptcha::getRecaptchaSettings();
         $user = erLhcoreClassModelUser::fetch((int)$state['uid']);
         $tpl->set('masked_email', $user instanceof erLhcoreClassModelUser ? erLhcoreClassPowTwoFactor::maskEmail((string)$user->email) : '');
         $tpl->set('token', $token);
+        $tpl->set('pow_2fa_mode', isset($state['mode']) ? (string)$state['mode'] : erLhcoreClassPowTwoFactor::getMode($s));
+        $tpl->set('pow_2fa_device_ttl', (int)$s['pow_2fa_device_ttl']);
         if (!empty($errors)) {
             $tpl->set('errors', $errors);
         }
