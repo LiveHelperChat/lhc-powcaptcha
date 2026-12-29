@@ -1,4 +1,4 @@
-# lhc-powcaptcha (v1.5.6)
+# lhc-powcaptcha (v1.5.7)
 
 A Live Helper Chat extension that adds a **local Proof-of-Work (PoW) captcha** option for:
 
@@ -19,6 +19,21 @@ When selected and enabled, LHC will:
 - Verify PoW server-side before login/password-reminder processing
 - Reject replayed proofs (session-level and APCu replay protection)
 - Rate-limit challenge generation requests server-side
+
+---
+
+## What's New in Version 1.5.7
+
+- **Persistent Operator Login ("Stay logged in", disabled by default):**
+  - New **Persistent login** section in `site_admin/system/recaptcha` (works with any captcha provider):
+    - `Keep operators logged in across expired sessions and IP changes` (**disabled by default**, `pow_persistent_login = 0`).
+    - Configurable duration (`pow_persistent_login_days`, **1–365 days**, default `365`), automatically renewed on session restoration.
+    - `Only when "Remember me" is checked on the login form` (enabled by default for shared computers; uncheck to persist every operator login automatically).
+  - Uses a dedicated **rotating `HttpOnly` `SameSite=Lax` (and `Secure` over HTTPS) split-token cookie (`lhc_pow_persist`)** stored only as HMAC-SHA256 hashes in `lh_chat_config` (`powcaptcha_persistent_sessions`).
+  - **IP-independent:** dynamic IPs, VPNs and mobile networks do not force re-logins or trigger new-IP email/2FA alerts when restoring an expired PHP session.
+  - Includes a **30-second rotation grace window** so concurrent back-office AJAX requests do not trigger false replay revocations; presenting an old rotated validator after the grace window immediately revokes the session.
+  - Automatically revoked on explicit logout (`user.after_logout`), password change (`pw_tag`), disabled account, `force_logout`, or `disable_autologin`.
+  - New **Persistent Login Sessions** management table with single and global revoke buttons (CSRF-protected) and attempt log event badges (`persistent_login_ok`, `persistent_login_issued`, `persistent_login_revoked`, `persistent_login_replay_revoked`).
 
 ---
 
