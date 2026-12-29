@@ -176,6 +176,28 @@
     </div>
 
     <hr />
+    <h5 class="text-primary"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Persistent login (stay logged in)');?></h5>
+
+    <div class="form-group">
+        <label><input type="checkbox" value="on" name="pow_persistent_login" <?php (!empty($rc_data['pow_persistent_login'])) ? print 'checked="checked"' : ''?> /> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Keep operators logged in across expired sessions and IP changes');?></label>
+        <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Disabled by default. Uses a rotating HttpOnly cookie (SameSite=Lax, Secure on HTTPS) stored as an HMAC hash without IP binding, so dynamic IPs, VPNs or mobile networks do not force a re-login. Logging out, changing password, disabling the account, or force-logout immediately revokes access.');?></small>
+    </div>
+
+    <div class="row">
+        <div class="col-md-4 form-group">
+            <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Persistent login duration (days, 1-365)');?></label>
+            <input type="number" min="1" max="365" step="1" class="form-control" name="pow_persistent_login_days" value="<?php echo isset($rc_data['pow_persistent_login_days']) ? (int)$rc_data['pow_persistent_login_days'] : 365?>" />
+            <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Default: 365 days. Automatically renewed when the session is restored.');?></small>
+        </div>
+        <div class="col-md-8 form-group d-flex align-items-center">
+            <div>
+                <label class="mb-1"><input type="checkbox" value="on" name="pow_persistent_login_require_remember" <?php (!isset($rc_data['pow_persistent_login_require_remember']) || (int)$rc_data['pow_persistent_login_require_remember'] === 1) ? print 'checked="checked"' : ''?> /> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Only when "Remember me" is checked on the login form');?></label>
+                <small class="form-text text-muted"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Recommended for shared computers. Uncheck to persist every operator login automatically.');?></small>
+            </div>
+        </div>
+    </div>
+
+    <hr />
     <h5 class="text-primary"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Captcha log retention');?></h5>
     <div class="form-group">
         <label><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Auto-clean captcha attempt log after (days, 0 = never)');?></label>
@@ -222,7 +244,7 @@
 
 </form>
 
-<?php if ((isset($rc_data['provider']) && $rc_data['provider'] === 'pow') || !empty($rc_data['pow_2fa']) || !empty($limited_ips) || !empty($trusted_devices_list) || !empty($pow_log)) : ?>
+<?php if ((isset($rc_data['provider']) && $rc_data['provider'] === 'pow') || !empty($rc_data['pow_2fa']) || !empty($rc_data['pow_persistent_login']) || !empty($persistent_sessions_list) || !empty($limited_ips) || !empty($trusted_devices_list) || !empty($pow_log)) : ?>
 <hr />
 
 <!-- =========================================================================
@@ -391,6 +413,92 @@
 <hr />
 
 <!-- =========================================================================
+     Persistent Login Sessions Section (v1.5.7)
+     ========================================================================= -->
+<h2><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Persistent Login Sessions');?></h2>
+
+<?php if (isset($persistent_session_removed)) : ?>
+    <div class="alert alert-success">
+        <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Persistent session revoked successfully.');?>
+    </div>
+<?php endif; ?>
+
+<?php if (isset($persistent_sessions_cleared)) : $msg = erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','All persistent sessions have been revoked. Operators will need to sign in again when their current PHP session expires.'); ?>
+    <?php include(erLhcoreClassDesign::designtpl('lhkernel/alert_success.tpl.php'));?>
+<?php endif; ?>
+
+<p class="text-muted small">
+    <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Active IP-independent persistent sessions using rotating HttpOnly cookies. Sessions expire after');?>
+    <b><?php echo (int)($rc_data['pow_persistent_login_days'] ?? 365)?> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','day(s)');?></b>
+    <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','of inactivity and are automatically invalidated when an operator logs out or changes password.');?>
+    <?php if (empty($rc_data['pow_persistent_login'])) : ?>
+        <br /><span class="badge badge-secondary bg-secondary text-white mt-1"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Currently disabled');?></span>
+    <?php endif; ?>
+</p>
+
+<?php if (empty($persistent_sessions_list)) : ?>
+    <p class="text-muted"><i><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','No persistent sessions currently active.');?></i></p>
+<?php else : ?>
+    <p>
+        <span class="badge badge-info bg-info text-white"><?php echo count($persistent_sessions_list)?> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','persistent session(s)');?></span>
+        <span class="badge badge-secondary bg-secondary text-white"><?php echo (int)$persistent_sessions_users?> <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','operator account(s)');?></span>
+    </p>
+
+    <div class="table-responsive">
+    <table class="table table-sm table-striped">
+        <thead>
+        <tr>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Operator');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Device');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Last IP');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Last Used');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Expires / Status');?></th>
+            <th><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Action');?></th>
+        </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($persistent_sessions_list as $ps) : ?>
+            <tr>
+                <td><b><?php echo htmlspecialchars($ps['username'])?></b> <small class="text-muted">(ID: <?php echo (int)$ps['user_id']?>)</small></td>
+                <td><span title="<?php echo htmlspecialchars($ps['ua'])?>"><?php echo htmlspecialchars($ps['label'])?></span></td>
+                <td><code><?php echo htmlspecialchars($ps['last_ip'] !== '' ? $ps['last_ip'] : '-')?></code></td>
+                <td class="text-nowrap"><?php echo htmlspecialchars(date('Y-m-d H:i:s', $ps['last_used_at']))?></td>
+                <td class="text-nowrap">
+                    <?php if ($ps['is_expired']) : ?>
+                        <span class="badge badge-danger bg-danger"><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Expired');?></span>
+                    <?php else : ?>
+                        <?php
+                            $psRemDays = intdiv($ps['remaining'], 86400);
+                            $psRemHours = intdiv($ps['remaining'] % 86400, 3600);
+                        ?>
+                        <span class="badge badge-success bg-success"><?php echo sprintf('%dd %02dh', $psRemDays, $psRemHours)?></span>
+                        <small class="text-muted">(<?php echo htmlspecialchars(date('Y-m-d', $ps['expires_at']))?>)</small>
+                    <?php endif; ?>
+                </td>
+                <td>
+                    <form action="" method="post" style="display:inline;" ng-non-bindable>
+                        <?php include(erLhcoreClassDesign::designtpl('lhkernel/csfr_token.tpl.php'));?>
+                        <input type="hidden" name="selector" value="<?php echo htmlspecialchars($ps['selector'])?>" />
+                        <button type="submit" name="RemovePersistentSession" class="btn btn-outline-danger btn-xs btn-sm py-0 px-2" title="<?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Revoke session');?>">
+                            ✕ <?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Revoke');?>
+                        </button>
+                    </form>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+    </div>
+
+    <form action="" method="post" ng-non-bindable class="mb-4">
+        <?php include(erLhcoreClassDesign::designtpl('lhkernel/csfr_token.tpl.php'));?>
+        <input type="submit" class="btn btn-warning btn-sm" name="ResetPersistentSessions" value="<?php echo htmlspecialchars(erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Revoke all persistent sessions'))?>" />
+    </form>
+<?php endif; ?>
+
+<hr />
+
+<!-- =========================================================================
      Known IPs Section for 2FA
      ========================================================================= -->
 <h2><?php echo erTranslationClassLhTranslation::getInstance()->getTranslation('system/recaptcha','Known IPs (Two-Factor Authentication)');?></h2>
@@ -550,9 +658,9 @@
                     <span class="badge badge-warning bg-warning text-dark">bad_credentials (login failed)</span>
                 <?php elseif ($powRow['r'] === 'new_ip_login_alert_sent') : ?>
                     <span class="badge badge-info bg-info text-white">new_ip_alert_sent</span>
-                <?php elseif (in_array($powRow['r'], array('two_factor_td_replay_revoked', 'two_factor_td_sig_failed', 'two_factor_td_revoked'), true)) : ?>
+                <?php elseif (in_array($powRow['r'], array('two_factor_td_replay_revoked', 'two_factor_td_sig_failed', 'two_factor_td_revoked', 'persistent_login_replay_revoked', 'persistent_login_revoked'), true)) : ?>
                     <span class="badge badge-danger bg-danger text-white"><?php echo htmlspecialchars($powRow['r'])?></span>
-                <?php elseif (strpos($powRow['r'], 'two_factor_') === 0) : ?>
+                <?php elseif (strpos($powRow['r'], 'two_factor_') === 0 || strpos($powRow['r'], 'persistent_login_') === 0) : ?>
                     <span class="badge badge-primary bg-primary text-white"><?php echo htmlspecialchars($powRow['r'])?></span>
                 <?php else : ?>
                     <code><?php echo htmlspecialchars($powRow['r'])?></code>

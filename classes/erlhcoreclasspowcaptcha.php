@@ -3,7 +3,7 @@
 #[\AllowDynamicProperties]
 class erLhcoreClassPowCaptcha
 {
-    public const VERSION = '1.5.6';
+    public const VERSION = '1.5.7';
 
     private const DEFAULT_DIFFICULTY = 18;
     private const DEFAULT_TTL = 180;
@@ -43,6 +43,10 @@ class erLhcoreClassPowCaptcha
         'two_factor_td_revoked',
         'two_factor_td_replay_revoked',
         'two_factor_td_sig_failed',
+        'persistent_login_ok',
+        'persistent_login_issued',
+        'persistent_login_revoked',
+        'persistent_login_replay_revoked',
     );
 
     // 24-hour IP penalty for failed credentials (v1.4.3)
@@ -138,6 +142,11 @@ class erLhcoreClassPowCaptcha
         // Option to activate clear button in audit/loginhistory and auto-clean retention
         $settings['pow_clear_loginhistory'] = isset($settings['pow_clear_loginhistory']) ? (((int)$settings['pow_clear_loginhistory'] === 1) ? 1 : 0) : 0;
         $settings['pow_loginhistory_retention_days'] = isset($settings['pow_loginhistory_retention_days']) ? max(0, min(3650, (int)$settings['pow_loginhistory_retention_days'])) : self::DEFAULT_LOGIN_HISTORY_RETENTION_DAYS;
+
+        // v1.5.7: persistent operator login (disabled by default, IP-independent)
+        $settings['pow_persistent_login'] = (isset($settings['pow_persistent_login']) && (int)$settings['pow_persistent_login'] === 1) ? 1 : 0;
+        $settings['pow_persistent_login_days'] = isset($settings['pow_persistent_login_days']) ? max(1, min(365, (int)$settings['pow_persistent_login_days'])) : 365;
+        $settings['pow_persistent_login_require_remember'] = isset($settings['pow_persistent_login_require_remember']) ? (((int)$settings['pow_persistent_login_require_remember'] === 1) ? 1 : 0) : 1;
 
         // Values above MAX_SETTING_DIFFICULTY cannot be solved by a browser within the TTL.
         if ($settings['pow_difficulty'] < self::MIN_DIFFICULTY || $settings['pow_difficulty'] > self::MAX_SETTING_DIFFICULTY) {
@@ -810,6 +819,9 @@ class erLhcoreClassPowCaptcha
 
         // Check and send new IP email notification if configured
         self::handleNewIpCheck($currentUser, $ip);
+
+        // v1.5.7: issue IP-independent persistent login cookie when enabled
+        erLhcoreClassPowPersistentLogin::maybeIssue($currentUser, $ip);
 
         // Auto-clean expired operator login history rows (throttled to once every 6 hours)
         self::pruneLoginHistory(false);

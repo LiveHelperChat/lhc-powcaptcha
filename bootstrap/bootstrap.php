@@ -15,6 +15,11 @@ class erLhcoreClassExtensionLhcpowcaptcha
 
     public function handleActions()
     {
+        // Restore expired operator session from IP-independent persistent cookie when enabled
+        if (class_exists('erLhcoreClassPowPersistentLogin')) {
+            erLhcoreClassPowPersistentLogin::tryAutoLogin();
+        }
+
         $isClear = isset($_POST['ClearLoginHistory']);
         if ($isClear) {
             if (class_exists('erLhcoreClassUser')) {
@@ -58,6 +63,7 @@ class erLhcoreClassExtensionLhcpowcaptcha
             'erLhcoreClassPowCaptcha' => 'extension/lhcpowcaptcha/classes/erlhcoreclasspowcaptcha.php',
             'erLhcoreClassPowMail' => 'extension/lhcpowcaptcha/classes/erlhcoreclasspowmail.php',
             'erLhcoreClassPowTwoFactor' => 'extension/lhcpowcaptcha/classes/erlhcoreclasspowtwofactor.php',
+            'erLhcoreClassPowPersistentLogin' => 'extension/lhcpowcaptcha/classes/erlhcoreclasspowpersistentlogin.php',
         );
 
         if (isset($classesArray[$className])) {
@@ -81,6 +87,9 @@ class erLhcoreClassExtensionLhcpowcaptcha
 
             // Hook login history audit view to inject clear button when enabled
             $dispatcher->listen('audit.login_history', array('erLhcoreClassPowCaptcha', 'onAuditLoginHistory'));
+
+            // Revoke persistent login cookie when operator explicitly logs out
+            $dispatcher->listen('user.after_logout', array('erLhcoreClassPowPersistentLogin', 'onAfterLogout'));
         }
     }
 }

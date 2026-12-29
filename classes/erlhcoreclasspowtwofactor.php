@@ -324,6 +324,9 @@ class erLhcoreClassPowTwoFactor
             $enrolled = ($selector !== null);
         }
 
+        // v1.5.7: issue IP-independent persistent login cookie when enabled
+        erLhcoreClassPowPersistentLogin::maybeIssue($cu, $ip, !empty($state['rem']));
+
         erLhcoreClassPowCaptcha::recordAttempt('login_action', true, 'two_factor_ok', erLhcoreClassPowCaptcha::getEffectiveDifficulty($s, $ip), (string)$userData->username);
 
         if ((int)$s['pow_new_ip_alert'] === 1 && $ip !== '') {

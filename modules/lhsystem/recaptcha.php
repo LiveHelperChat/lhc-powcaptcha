@@ -85,6 +85,15 @@ if (isset($_POST['StoreRecaptchaSettings'])) {
         'pow_loginhistory_retention_days' => new ezcInputFormDefinitionElement(
             ezcInputFormDefinitionElement::OPTIONAL, 'int'
         ),
+        'pow_persistent_login' => new ezcInputFormDefinitionElement(
+            ezcInputFormDefinitionElement::OPTIONAL, 'boolean'
+        ),
+        'pow_persistent_login_days' => new ezcInputFormDefinitionElement(
+            ezcInputFormDefinitionElement::OPTIONAL, 'int'
+        ),
+        'pow_persistent_login_require_remember' => new ezcInputFormDefinitionElement(
+            ezcInputFormDefinitionElement::OPTIONAL, 'boolean'
+        ),
         'enabled' => new ezcInputFormDefinitionElement(
             ezcInputFormDefinitionElement::OPTIONAL, 'boolean'
         )
@@ -157,6 +166,11 @@ if (isset($_POST['StoreRecaptchaSettings'])) {
     $data['pow_html_mail'] = ($form->hasValidData('pow_html_mail') && $form->pow_html_mail == 1) ? 1 : 0;
     $data['pow_clear_loginhistory'] = ($form->hasValidData('pow_clear_loginhistory') && $form->pow_clear_loginhistory == 1) ? 1 : 0;
     $data['pow_loginhistory_retention_days'] = ($form->hasValidData('pow_loginhistory_retention_days')) ? max(0, min(3650, (int)$form->pow_loginhistory_retention_days)) : 90;
+
+    // v1.5.7: persistent operator login (disabled by default, IP-independent)
+    $data['pow_persistent_login'] = ($form->hasValidData('pow_persistent_login') && $form->pow_persistent_login == 1) ? 1 : 0;
+    $data['pow_persistent_login_days'] = ($form->hasValidData('pow_persistent_login_days')) ? max(1, min(365, (int)$form->pow_persistent_login_days)) : 365;
+    $data['pow_persistent_login_require_remember'] = ($form->hasValidData('pow_persistent_login_require_remember') && $form->pow_persistent_login_require_remember == 1) ? 1 : 0;
 
     if ($form->hasValidData('enabled') && $form->enabled == 1) {
         $data['enabled'] = 1;
@@ -271,6 +285,33 @@ if (isset($_POST['ResetTrustedDevices'])) {
     $tpl->set('trusted_devices_cleared', true);
 }
 
+// v1.5.7: revoke individual persistent session
+if (isset($_POST['RemovePersistentSession'])) {
+    if (!isset($_POST['csfr_token']) || !$currentUser->validateCSFRToken($_POST['csfr_token'])) {
+        erLhcoreClassModule::redirect('system/recaptcha');
+        exit;
+    }
+
+    $selector = isset($_POST['selector']) ? trim((string)$_POST['selector']) : '';
+    if ($selector !== '' && erLhcoreClassPowPersistentLogin::revokeSession($selector)) {
+        $tpl->set('persistent_session_removed', true);
+    }
+}
+
+// v1.5.7: revoke all persistent sessions
+if (isset($_POST['ResetPersistentSessions'])) {
+    if (!isset($_POST['csfr_token']) || !$currentUser->validateCSFRToken($_POST['csfr_token'])) {
+        erLhcoreClassModule::redirect('system/recaptcha');
+        exit;
+    }
+
+    erLhcoreClassPowPersistentLogin::clearAllSessions();
+    $tpl->set('persistent_sessions_cleared', true);
+}
+
+$tpl->set('persistent_sessions_users', erLhcoreClassPowPersistentLogin::countUsers());
+$tpl->set('persistent_sessions_count', erLhcoreClassPowPersistentLogin::countSessions());
+$tpl->set('persistent_sessions_list', erLhcoreClassPowPersistentLogin::getSessionsList());
 $tpl->set('trusted_devices_users', erLhcoreClassPowTwoFactor::countTrustedDeviceUsers());
 $tpl->set('trusted_devices_count', erLhcoreClassPowTwoFactor::countTrustedDevices());
 $tpl->set('trusted_devices_list', erLhcoreClassPowTwoFactor::getTrustedDevicesList());
